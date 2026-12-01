@@ -32,6 +32,22 @@ namespace CalendarWidget
             // 記到錯誤記錄檔，程式繼續跑
             DispatcherUnhandledException += OnDispatcherUnhandledException;
 
+            // 其他執行緒的例外沒辦法攔住，.NET 還是會結束程式；至少在結束前把它記下來
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs ue)
+            {
+                var ex = ue.ExceptionObject as Exception;
+                ErrorLog.Write(ex ?? new InvalidOperationException("未處理的例外：" + ue.ExceptionObject));
+                ErrorLog.Note("程式因為未處理的例外而結束（詳見 error.log）");
+            };
+
+            // Windows 登出或關機：這是正常的結束，要讓主視窗放行（平常主視窗不允許被關掉，見 MainWindow）
+            SessionEnding += delegate(object s, SessionEndingCancelEventArgs se)
+            {
+                Exiting = true;
+                ErrorLog.Note("Windows 要結束工作階段（" + se.ReasonSessionEnding + "），月曆跟著結束");
+            };
+            ErrorLog.Note("啟動");
+
             // 透明視窗本來就走軟體繪製；明確指定可避免載入 GPU 驅動相關模組
             RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
@@ -59,6 +75,7 @@ namespace CalendarWidget
             {
                 sources.Start();
                 google.Start();
+                AutoStart.RefreshPath();   // 開機自動啟動登錄的路徑如果不是現在這個執行檔（程式搬過位置），改成現在的
             }
             // 開發檢查畫面用：--show-tooltip=N 直接打開「今天起第 N 天」的懸停提示；--picker 直接進入選年月畫面
             foreach (string arg in e.Args)
@@ -133,8 +150,12 @@ namespace CalendarWidget
             e.Handled = true;
         }
 
+        // 月曆只有「系統匣 → 結束」或 Windows 登出／關機才會結束；其他想關掉主視窗的動作（例如在待辦輸入框按 Alt+F4）一律忽略
+        internal static volatile bool Exiting;
+
         protected override void OnExit(ExitEventArgs e)
         {
+            if (_ownsMutex) ErrorLog.Note("結束（代碼 " + e.ApplicationExitCode + "）");
             if (_mutex != null)
             {
                 if (_ownsMutex) _mutex.ReleaseMutex();

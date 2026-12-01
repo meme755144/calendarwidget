@@ -1158,6 +1158,16 @@ namespace CalendarWidget
             PreviewMouseWheel += OnWheel;
 
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+            // 桌面小工具不應該被一個按鍵關掉：在待辦輸入框打字時視窗是前景視窗，這時按 Alt+F4 會直接關掉整個月曆。
+            // 只有「系統匣 → 結束」或 Windows 登出／關機（App.Exiting）才放行
+            Closing += delegate(object s, System.ComponentModel.CancelEventArgs ce)
+            {
+                if (App.Exiting) return;
+                ce.Cancel = true;
+                ErrorLog.Note("有人想關掉月曆視窗（例如 Alt+F4），已忽略；要結束請用系統匣的「結束」");
+            };
+
             Closed += delegate
             {
                 SystemEvents.PowerModeChanged -= OnPowerModeChanged;
@@ -1333,9 +1343,13 @@ namespace CalendarWidget
                 "月曆小工具",
                 ShowWidget,
                 OpenSettings,
-                GoToToday,
                 CheckForUpdates,
-                delegate { Application.Current.Shutdown(); });
+                delegate
+                {
+                    ErrorLog.Note("從系統匣選了「結束」");
+                    App.Exiting = true;
+                    Application.Current.Shutdown();
+                });
         }
 
         // ---------- 檢查更新 ----------

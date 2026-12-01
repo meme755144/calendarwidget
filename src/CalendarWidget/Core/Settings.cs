@@ -216,6 +216,32 @@ namespace CalendarWidget
             }
         }
 
+        // 啟動時呼叫：已經開了開機自動啟動，但登錄的路徑不是現在這個執行檔（例如把新版解壓縮到別的資料夾、
+        // 或把程式搬了位置），就改成現在的路徑，不然下次開機會悄悄啟動失敗。沒有開開機自動啟動的，不會替使用者打開
+        public static void RefreshPath()
+        {
+            if (Settings.ReadOnly || !string.IsNullOrEmpty(DataPaths.Override)) return;
+            try { RefreshPath(RunKey, ValueName, System.Reflection.Assembly.GetExecutingAssembly().Location); }
+            catch (System.Security.SecurityException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (System.IO.IOException) { }
+        }
+
+        // 回傳有沒有改。路徑不分大小寫比對；測試時可以指定別的登錄機碼
+        internal static bool RefreshPath(string runKey, string valueName, string exePath)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(runKey, true))
+            {
+                if (key == null) return false;
+                string current = key.GetValue(valueName) as string;
+                if (current == null) return false;   // 沒有這一筆＝使用者沒開，不要替他打開
+                string wanted = "\"" + exePath + "\"";
+                if (string.Equals(current, wanted, StringComparison.OrdinalIgnoreCase)) return false;
+                key.SetValue(valueName, wanted);
+                return true;
+            }
+        }
+
         public static void Set(bool enabled)
         {
             // 示範與測試模式不去改登錄檔

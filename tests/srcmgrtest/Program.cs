@@ -69,6 +69,28 @@ static class P
             s0.WidthScale + "/" + w1.WidthScale + "/" + w2.WidthScale + "/" + w3.WidthScale);
         LoadRange.PastMonths = 6; LoadRange.FutureMonths = 12;   // Load 會把檔案裡的範圍套到 LoadRange，還原成預設給後面的測試用
 
+        // 開機自動啟動的路徑：啟動時如果登錄的不是現在這個執行檔，就改成現在的；沒開的不替使用者打開。
+        // 用暫時的登錄機碼測（不碰真正的 Run 機碼），測完刪掉
+        string runKey = @"Software\CalendarWidgetTest\" + Guid.NewGuid().ToString("N");
+        using (Microsoft.Win32.Registry.CurrentUser.CreateSubKey(runKey)) { }
+        try
+        {
+            Func<string> read = () => { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(runKey)) return k.GetValue("CW") as string; };
+            Action<string> write = v => { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(runKey, true)) k.SetValue("CW", v); };
+            string exeNew = @"C:\Apps\CalendarWidget-0.9.2\CalendarWidget.exe";
+
+            bool untouched = !AutoStart.RefreshPath(runKey, "CW", exeNew) && read() == null;
+            write("\"C:\\Apps\\CalendarWidget-0.9.1\\CalendarWidget.exe\"");
+            bool changed = AutoStart.RefreshPath(runKey, "CW", exeNew) && read() == "\"" + exeNew + "\"";
+            bool second = !AutoStart.RefreshPath(runKey, "CW", exeNew) && read() == "\"" + exeNew + "\"";
+            write("\"" + exeNew.ToUpperInvariant() + "\"");
+            bool caseOnly = !AutoStart.RefreshPath(runKey, "CW", exeNew) && read() == "\"" + exeNew.ToUpperInvariant() + "\"";
+            bool missingKey = !AutoStart.RefreshPath(runKey + "-nope", "CW", exeNew);
+            Check("autostart: an entry that points somewhere else is updated to the current exe; not enabled / same path (any case) / missing key are left alone",
+                untouched && changed && second && caseOnly && missingKey, untouched + "/" + changed + "/" + second + "/" + caseOnly + "/" + missingKey);
+        }
+        finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(runKey, false); }
+
         // ===== 網路上的 ICS：受「載入範圍」限制 =====
         DateTime near = today.AddDays(10), old = today.AddMonths(-4), far = today.AddMonths(14);
         var storeHttp = new ItemStore();
