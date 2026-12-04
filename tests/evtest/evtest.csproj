@@ -7,6 +7,7 @@
   <ItemGroup>
     <Reference Include="WindowsBase" />
     <Reference Include="System.Security" />
+    <Reference Include="System.Web.Extensions" />
     <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\Reminders\EventReminder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\UI\WheelStepper.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\UI\AddEventLogic.cs" />
@@ -15,5 +16,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\Core\Models.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\Core\Settings.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\Core\AtomicFile.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\Core\Json.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\src\CalendarWidget\Core\LocalEventCommand.cs" />
   </ItemGroup>
 </Project>

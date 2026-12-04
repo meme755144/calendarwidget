@@ -13,15 +13,19 @@ namespace CalendarWidget
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            // 命令列新增本機行程（CalendarWidget.exe --add-local-event ...）：不是要開月曆，是一個很快就結束的小程序，
+            // 把請求交給正在執行的月曆（或沒有月曆在跑時直接寫資料檔），印一行 JSON 就結束
+            if (LocalEventCommand.IsCommand(e.Args))
+            {
+                Shutdown(CommandLine.Run(e.Args));
+                return;
+            }
+
             // --demo 載入示範資料，使用獨立的單一執行個體鎖，也不寫入任何資料，不會干擾平常在跑的那一個
             bool demo = Array.IndexOf(e.Args, "--demo") >= 0;
             Settings.ReadOnly = demo;
 
-            string mutexName = "CalendarWidget.SingleInstance";
-            if (demo) mutexName += ".Demo";
-            else if (!string.IsNullOrEmpty(DataPaths.Override)) mutexName += ".Test";
-
-            _mutex = new Mutex(true, mutexName, out _ownsMutex);
+            _mutex = new Mutex(true, InstanceNames.SingleInstance(demo), out _ownsMutex);
             if (!_ownsMutex)
             {
                 Shutdown();
@@ -66,7 +70,9 @@ namespace CalendarWidget
             }
             var sources = new SourceManager(store, Dispatcher);
             var google = new GoogleManager(store, Dispatcher);
-            var localEvents = LocalEventStore.Load();
+            // 讀本機行程的時候要拿資料檔的鎖：命令列在沒有月曆執行時會直接寫這個檔，兩邊要輪流，不能同時
+            LocalEventStore localEvents;
+            using (DataLock.TryAcquire(TimeSpan.FromSeconds(5))) { localEvents = LocalEventStore.Load(); }
             var accounts = new AccountRegistry();
             accounts.Add(google);   // 之後新增的帳號類型（Microsoft、CalDAV…）也在這裡加進來
             var window = new MainWindow(store, todos, localEvents, sources, google, accounts, offset);
@@ -76,6 +82,9 @@ namespace CalendarWidget
                 sources.Start();
                 google.Start();
                 AutoStart.RefreshPath();   // 開機自動啟動登錄的路徑如果不是現在這個執行檔（程式搬過位置），改成現在的
+
+                // 接收命令列「新增本機行程」的請求（只有你這個 Windows 使用者連得上）
+                new CommandServer(window.Dispatcher, window.AddLocalEventFromCommand).Start();
             }
             // 開發檢查畫面用：--show-tooltip=N 直接打開「今天起第 N 天」的懸停提示；--picker 直接進入選年月畫面
             foreach (string arg in e.Args)

@@ -4,6 +4,12 @@ using System.IO;
 using System.Linq;
 using CalendarWidget;
 
+// 「預期的錯誤訊息 → 引數」的清單；同一個訊息可以出現好幾次（所以不用 Dictionary），仍可用 { key, value } 的寫法加入
+class BadCases : List<KeyValuePair<string, string[]>>
+{
+    public void Add(string expectedMessagePart, string[] args) { Add(new KeyValuePair<string, string[]>(expectedMessagePart, args)); }
+}
+
 namespace CalendarWidget
 {
     internal sealed class ReminderLine
@@ -227,6 +233,103 @@ static class P
         LocalEventStore.Load().Add(new DateTime(2026, 11, 1), false, TimeSpan.FromHours(9), TimeSpan.FromHours(10), "唯讀");
         Settings.ReadOnly = false;
         Check("local events: readonly does not write", new FileInfo(Path.Combine(dir, "local-events.txt")).Length == leSize);
+
+        // ===== 命令列新增本機行程（--add-local-event）=====
+        LocalEventCommand.RawFields cmdRaw;
+        LocalEventRequest cmdReq;
+        Func<string[], string> cmdErr = a =>
+        {
+            LocalEventCommand.RawFields r; LocalEventRequest q;
+            string e = LocalEventCommand.ParseArgs(a, out r);
+            return e ?? LocalEventCommand.Build(r, out q);
+        };
+
+        Check("cmd: IsCommand finds the switch (any case) and nothing else",
+            LocalEventCommand.IsCommand(new[] { "--add-local-event", "--date", "x" }) && LocalEventCommand.IsCommand(new[] { "--ADD-LOCAL-EVENT" }) &&
+            !LocalEventCommand.IsCommand(new[] { "--demo" }) && !LocalEventCommand.IsCommand(new string[0]));
+
+        string ok1 = LocalEventCommand.ParseArgs(new[] { "--add-local-event", "--date", "2026-12-10", "--end-date=2026-12-12", "--start", "9:30", "--end", "10:00", "--title", "Team meeting" }, out cmdRaw);
+        string ok2 = ok1 ?? LocalEventCommand.Build(cmdRaw, out cmdReq);
+        LocalEventCommand.Build(cmdRaw, out cmdReq);
+        Check("cmd: a full timed multi-day request parses (both '--opt value' and '--opt=value')",
+            ok1 == null && ok2 == null && cmdReq != null && cmdReq.Date == new DateTime(2026, 12, 10) && cmdReq.EndDate == new DateTime(2026, 12, 12) &&
+            !cmdReq.AllDay && cmdReq.Start == new TimeSpan(9, 30, 0) && cmdReq.End == new TimeSpan(10, 0, 0) && cmdReq.Title == "Team meeting", ok1 + " / " + ok2);
+
+        LocalEventCommand.ParseArgs(new[] { "--add-local-event", "--date", "2026-12-10", "--all-day", "--title", "All day" }, out cmdRaw);
+        LocalEventCommand.Build(cmdRaw, out cmdReq);
+        Check("cmd: an all-day request needs no times and ends on the same day", cmdReq != null && cmdReq.AllDay && cmdReq.EndDate == cmdReq.Date && cmdReq.Start == TimeSpan.Zero);
+
+        var bad = new BadCases()
+        {
+            { "--title is required", new[] { "--date", "2026-12-10", "--all-day" } },
+            { "--title must not be empty", new[] { "--date", "2026-12-10", "--all-day", "--title", "   " } },
+            { "--date is required", new[] { "--all-day", "--title", "x" } },
+            { "is not a valid date", new[] { "--date", "2026-13-40", "--all-day", "--title", "x" } },
+            { "is not a valid date", new[] { "--date", "2026/12/10", "--all-day", "--title", "x" } },
+            { "is not a valid date", new[] { "--date", "1899-12-31", "--all-day", "--title", "x" } },
+            { "is not a valid date", new[] { "--date", "2101-01-01", "--all-day", "--title", "x" } },
+            { "must not be earlier", new[] { "--date", "2026-12-10", "--end-date", "2026-12-09", "--all-day", "--title", "x" } },
+            { "the maximum is 60 days", new[] { "--date", "2026-01-01", "--end-date", "2026-03-02", "--all-day", "--title", "x" } },
+            { "cannot be combined", new[] { "--date", "2026-12-10", "--all-day", "--start", "09:00", "--title", "x" } },
+            { "give --all-day, or both", new[] { "--date", "2026-12-10", "--title", "x" } },
+            { "give --all-day, or both", new[] { "--date", "2026-12-10", "--start", "09:00", "--title", "x" } },
+            { "--start '25:00' is not a valid time", new[] { "--date", "2026-12-10", "--start", "25:00", "--end", "26:00", "--title", "x" } },
+            { "must be later than --start", new[] { "--date", "2026-12-10", "--start", "10:00", "--end", "10:00", "--title", "x" } },
+            { "must be later than --start", new[] { "--date", "2026-12-10", "--start", "15:00", "--end", "14:00", "--title", "x" } },
+            { "unknown option: --bogus", new[] { "--date", "2026-12-10", "--all-day", "--title", "x", "--bogus", "1" } },
+            { "option given twice", new[] { "--date", "2026-12-10", "--date", "2026-12-11", "--all-day", "--title", "x" } },
+            { "--title needs a value", new[] { "--date", "2026-12-10", "--all-day", "--title", "--date", "2026-12-11" } },
+            { "--title needs a value", new[] { "--date", "2026-12-10", "--all-day", "--title" } },
+            { "does not take a value", new[] { "--date", "2026-12-10", "--all-day=1", "--title", "x" } },
+            { "unexpected argument", new[] { "--date", "2026-12-10", "--all-day", "--title", "two", "words" } },
+            { "too long", new[] { "--date", "2026-12-10", "--all-day", "--title", new string('x', 201) } }
+        };
+        var badFailures = new List<string>();
+        foreach (var pair in bad)
+        {
+            string e = cmdErr(new[] { "--add-local-event" }.Concat(pair.Value).ToArray());
+            if (e == null || !e.Contains(pair.Key)) badFailures.Add(pair.Key + " => " + (e ?? "(accepted)"));
+        }
+        Check("cmd: " + bad.Count + " kinds of bad input are each rejected with a clear English message", badFailures.Count == 0, string.Join(" | ", badFailures));
+
+        Check("cmd: limits that are allowed: exactly 60 days, a multi-day timed event may end earlier in the day, 200-character title",
+            cmdErr(new[] { "--add-local-event", "--date", "2026-01-01", "--end-date", "2026-03-01", "--all-day", "--title", "x" }) == null &&
+            cmdErr(new[] { "--add-local-event", "--date", "2026-12-10", "--end-date", "2026-12-11", "--start", "22:00", "--end", "06:00", "--title", "overnight" }) == null &&
+            cmdErr(new[] { "--add-local-event", "--date", "2026-12-10", "--all-day", "--title", new string('x', 200) }) == null);
+
+        // 標題裡的 Tab、換行會弄壞資料檔（Tab 分欄、一行一筆），一律換成空白
+        LocalEventCommand.ParseArgs(new[] { "--add-local-event", "--date", "2026-12-10", "--all-day", "--title", "a\tb\r\nc" + (char)0x2028 + "d" }, out cmdRaw);
+        LocalEventCommand.Build(cmdRaw, out cmdReq);
+        Check("cmd: tabs and line breaks in the title become spaces", cmdReq != null && cmdReq.Title == "a b  c d", cmdReq == null ? "null" : cmdReq.Title);
+
+        // 實際新增：存進資料檔、重新讀得回來，欄位都對
+        var cmdStore = LocalEventStore.Load();
+        int before = cmdStore.ToItems("#4ECDC4").Count();
+        LocalEventCommand.ParseArgs(new[] { "--add-local-event", "--date", "2026-12-24", "--start", "18:00", "--end", "19:30", "--title", "晚餐（含中文）" }, out cmdRaw);
+        LocalEventCommand.Build(cmdRaw, out cmdReq);
+        LocalEvent added = LocalEventCommand.Apply(cmdStore, cmdReq);
+        var cmdReloaded = LocalEventStore.Load();
+        var items = cmdReloaded.ToItems("#4ECDC4").Where(i => i.Title == "晚餐（含中文）").ToList();
+        Check("cmd: Apply saves the event and it reads back (id, date, time, Chinese title)",
+            !string.IsNullOrEmpty(added.Id) && cmdStore.ToItems("#4ECDC4").Count() == before + 1 && items.Count == 1 && items[0].Date == new DateTime(2026, 12, 24) && items[0].TimeText == "18:00" && items[0].Id == added.Id);
+
+        // 管道上傳的 JSON：來回轉換不會變、含引號、反斜線、中文都沒問題；壞的 JSON 與別的指令被擋掉
+        var rt = new LocalEventCommand.RawFields { Date = "2026-12-10", EndDate = "2026-12-11", Start = "09:00", End = "10:00", Title = "quote \" back\\slash 中文 \t tab", AllDay = false };
+        LocalEventCommand.RawFields back;
+        string rtErr = LocalEventCommand.FromRequestJson(LocalEventCommand.ToRequestJson(rt), out back);
+        Check("cmd: request JSON round-trips (quotes, backslash, Chinese, tab)",
+            rtErr == null && back.Date == rt.Date && back.EndDate == rt.EndDate && back.Start == rt.Start && back.End == rt.End && back.Title == rt.Title && !back.AllDay, rtErr);
+        Check("cmd: the request JSON line is plain ASCII", LocalEventCommand.ToRequestJson(rt).All(c => c < 128));
+        LocalEventCommand.RawFields junk;
+        Check("cmd: broken JSON, non-objects and other commands are refused",
+            LocalEventCommand.FromRequestJson("not json", out junk) != null && LocalEventCommand.FromRequestJson("[1,2]", out junk) != null &&
+            LocalEventCommand.FromRequestJson("{\"cmd\":\"delete-everything\"}", out junk) == "unknown command" && LocalEventCommand.FromRequestJson("{}", out junk) == "unknown command");
+
+        string okJson = LocalEventCommand.ResultJson("abc123", "widget");
+        string errJson = LocalEventCommand.ErrorJson("標題 \"bad\"\n\\");
+        Check("cmd: result and error JSON are one ASCII line with the expected shape",
+            okJson == "{\"ok\":true,\"id\":\"abc123\",\"via\":\"widget\"}" && errJson.StartsWith("{\"ok\":false,\"error\":\"") &&
+            errJson.All(c => c >= ' ' && c < 127) && errJson.Contains("\\u6a19") && errJson.Contains("\\\"bad\\\"") && errJson.Contains("\\n"), errJson);
 
         // 本機行程會被行程提醒抓到：預設 10 分鐘前
         var le2 = new LocalEventStore();

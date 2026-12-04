@@ -14,8 +14,8 @@ foreach ($t in 'evtest', 'todotest', 'remtest', 'ordertest', 'icstest', 'srcmgrt
   if ($errs) { "$t BUILD ERRORS:"; $errs; continue }
   $exe = Get-ChildItem $S\$t\bin -Recurse -Filter "$t.exe" | select -First 1
   $o = & $exe.FullName 2>&1 | % { "$_" }
-  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + ($o | ? { $_ -match '^FAIL|CRASH' }).Count
-  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5
+  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + (@($o | ? { $_ -match '^FAIL|CRASH' }).Count + $(if ($LASTEXITCODE -ne 0) { 1 } else { 0 }))
+  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5; if ($LASTEXITCODE -ne 0) { "$t exited with code $($LASTEXITCODE) (crashed or failed checks); last output:"; $o | select -Last 3 }
 }
 Stop-Process -Id $ics.Id -Force -ErrorAction SilentlyContinue
 
@@ -31,8 +31,8 @@ $errs = $b -split "`n" | ? { $_ -match ' error ' } | select -First 3
 if ($errs) { "$t BUILD ERRORS:"; $errs } else {
   $exe = Get-ChildItem "$S\$t\bin" -Recurse -Filter "$t.exe" | select -First 1
   $o = & $exe.FullName "$S\data" 2>&1 | % { "$_" }
-  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + ($o | ? { $_ -match '^FAIL|CRASH' }).Count
-  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5
+  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + (@($o | ? { $_ -match '^FAIL|CRASH' }).Count + $(if ($LASTEXITCODE -ne 0) { 1 } else { 0 }))
+  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5; if ($LASTEXITCODE -ne 0) { "$t exited with code $($LASTEXITCODE) (crashed or failed checks); last output:"; $o | select -Last 3 }
 }
 Stop-Process -Id $hf.Id -Force -ErrorAction SilentlyContinue
 
@@ -48,8 +48,8 @@ $errs = $b -split "`n" | ? { $_ -match ' error ' } | select -First 3
 if ($errs) { "$t BUILD ERRORS:"; $errs } else {
   $exe = Get-ChildItem "$S\$t\bin" -Recurse -Filter "$t.exe" | select -First 1
   $o = & $exe.FullName "$S\data" 2>&1 | % { "$_" }
-  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + ($o | ? { $_ -match '^FAIL|CRASH' }).Count
-  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5
+  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + (@($o | ? { $_ -match '^FAIL|CRASH' }).Count + $(if ($LASTEXITCODE -ne 0) { 1 } else { 0 }))
+  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5; if ($LASTEXITCODE -ne 0) { "$t exited with code $($LASTEXITCODE) (crashed or failed checks); last output:"; $o | select -Last 3 }
 }
 Stop-Process -Id $tf.Id -Force -ErrorAction SilentlyContinue
 
@@ -85,8 +85,8 @@ foreach ($t in 'googletest', 'mgrtest') {
   if ($errs) { "$t BUILD ERRORS:"; $errs; Stop-Process -Id $g.Id -Force; continue }
   $exe = Get-ChildItem $S\$t\bin -Recurse -Filter "$t.exe" | select -First 1
   $o = & $exe.FullName $log 2>&1 | % { "$_" }
-  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + ($o | ? { $_ -match '^FAIL|CRASH' }).Count
-  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5
+  "$t  PASS=" + ($o | ? { $_ -match '^PASS' }).Count + " FAIL=" + (@($o | ? { $_ -match '^FAIL|CRASH' }).Count + $(if ($LASTEXITCODE -ne 0) { 1 } else { 0 }))
+  $o | ? { $_ -match '^FAIL|CRASH' } | select -First 5; if ($LASTEXITCODE -ne 0) { "$t exited with code $($LASTEXITCODE) (crashed or failed checks); last output:"; $o | select -Last 3 }
   Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue
 }
 Get-ChildItem Env:CALENDARWIDGET_* | % { Remove-Item "Env:$($_.Name)" }

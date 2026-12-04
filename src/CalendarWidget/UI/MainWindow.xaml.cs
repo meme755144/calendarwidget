@@ -924,6 +924,14 @@ namespace CalendarWidget
             _store.SetSource("localevents", _localEvents.ToItems(_settings.LocalEventColor));
         }
 
+        // 命令列（--add-local-event）送來的新增要求；在畫面的執行緒上呼叫，回傳新行程的 id
+        internal string AddLocalEventFromCommand(LocalEventRequest r)
+        {
+            LocalEvent added = LocalEventCommand.Apply(_localEvents, r);
+            OnTodosChanged();   // 重畫月曆、重算提醒
+            return added.Id;
+        }
+
         private void OnTodosChanged()
         {
             _pendingDeleteId = null;
